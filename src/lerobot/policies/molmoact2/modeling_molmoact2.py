@@ -189,7 +189,14 @@ def _patch_batched_image_attention_bias(backbone: Any) -> None:
         if token_type_ids is not None and past_length == 0:
             causal_mask = causal_mask.expand(batch_size, -1, -1, -1).clone()
             image_mask = token_type_ids.to(device=device, dtype=torch.bool)
-            can_attend_back = image_mask[:, :, None] & image_mask[:, None, :]
+            prev_image = torch.zeros_like(image_mask)
+            prev_image[:, 1:] = image_mask[:, :-1]
+            image_block_ids = torch.cumsum((image_mask & ~prev_image).to(dtype=torch.long), dim=1)
+            can_attend_back = (
+                image_mask[:, :, None]
+                & image_mask[:, None, :]
+                & (image_block_ids[:, :, None] == image_block_ids[:, None, :])
+            )
             image_len = min(int(token_type_ids.shape[1]), attention_mask_len)
             causal_mask[:, :, :, :image_len] = (
                 causal_mask[:, :, :, :image_len] | can_attend_back[:, None, :, :image_len]
